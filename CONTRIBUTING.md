@@ -14,12 +14,13 @@ By contributing you agree that your work is licensed under the project's
 | `nasm` (2.14+, 3.02 tested) | the x86-64 assembly backend |
 | `valgrind` | `make test-valgrind` (optional) |
 | `clang` + `lld` | `make fuzz` (libFuzzer, optional) |
-| `qemu-user-static` | `make test-fallback` (no-AVX2 path) |
-| `aarch64-linux-gnu-gcc` + `qemu-user-static` | `make test-aarch64` |
+| `qemu-user` (`qemu-user-static` on older distros) | `make test-fallback` (no-AVX2 path) |
+| `aarch64-linux-gnu-gcc` + `qemu-user` | `make test-aarch64` |
 | `doxygen` | `make docs` (API reference, optional) |
 
-`sudo apt-get install build-essential nasm qemu-user-static` covers the common
-cases on Debian/Ubuntu.
+`sudo apt-get install build-essential nasm qemu-user` covers the common
+cases on Debian/Ubuntu. Newer Ubuntu names the package `qemu-user` and the
+binaries `qemu-aarch64`/`qemu-x86_64`; the Makefile accepts either spelling.
 
 ## Build and test
 

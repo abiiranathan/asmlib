@@ -28,7 +28,7 @@ examples/   word-frequency analyser + wasm double-pendulum and image-editor demo
 | Target | Backend | Toolchain |
 |---|---|---|
 | x86-64 (System V AMD64) | `src/*.asm` — NASM, AVX2/BMI | NASM 2.14+ (3.02 tested), C compiler, `ar`, GNU `ld` |
-| AArch64 (AAPCS64) | `src/aarch64/*.S` — GNU assembly, NEON | `aarch64-linux-gnu-gcc`; `qemu-aarch64-static` to run the tests |
+| AArch64 (AAPCS64) | `src/aarch64/*.S` — GNU assembly, NEON | `aarch64-linux-gnu-gcc`; QEMU user-mode (`qemu-aarch64-static` or `qemu-aarch64`) to run the tests |
 | WebAssembly (wasm32) | `src/libc/` + `src/math/` — portable C | `clang --target=wasm32-unknown-unknown`, `wasm-ld` |
 | other freestanding | `src/libc/` + `src/math/` — portable C | any C11 compiler |
 
@@ -156,7 +156,7 @@ make wasm-image     # build the image-editing wasm module
 make wasm-image-example # non-interactive check of the image module
 make wasm-image-serve   # serve the image-editor UI on :8000
 make aarch64        # cross-build the AArch64 port (aarch64-linux-gnu-gcc)
-make test-aarch64   # run the AArch64 suites under qemu-aarch64-static
+make test-aarch64   # run the AArch64 suites under a QEMU user-mode emulator
 make docs       # build the HTML API reference (Doxygen) -> build/docs/html
 make clean
 ```
@@ -1017,8 +1017,9 @@ make aarch64        # cross-build build/aarch64/libasmlib.a
 make test-aarch64   # build + run test_asmlib/test_arena/test_alloc under qemu
 ```
 
-Requires `aarch64-linux-gnu-gcc` (gcc-aarch64-linux-gnu) and `qemu-aarch64-static`
-(qemu-user-static). All three suites pass on AArch64 (7.56M + 423 + 1,225 checks,
+Requires `aarch64-linux-gnu-gcc` (gcc-aarch64-linux-gnu) and a QEMU user-mode
+emulator (`qemu-aarch64-static`, or `qemu-aarch64` from the newer `qemu-user`
+package). All three suites pass on AArch64 (7.56M + 423 + 1,225 checks,
 0 failures), and CI runs this on every push.
 
 ## License

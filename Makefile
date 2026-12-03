@@ -49,10 +49,13 @@ INC       := src/common.inc
 
 # ---- AArch64 port (hand-written assembly, cross-compiled and run under qemu) -
 #   make ARCH=aarch64 test        cross-build the aarch64 lib and run the
-#                                 differential suite under qemu-aarch64-static
+#                                 differential suite under a QEMU user emulator
 A64_CC    ?= aarch64-linux-gnu-gcc
 A64_AR    ?= aarch64-linux-gnu-ar
-A64_QEMU  ?= qemu-aarch64-static
+# Newer Ubuntu ships the static user-mode emulators in `qemu-user` under the
+# names qemu-aarch64 / qemu-x86_64; older distros use qemu-*-static. Pick
+# whichever is installed instead of hard-coding one spelling.
+A64_QEMU  ?= $(shell command -v qemu-aarch64-static 2>/dev/null || command -v qemu-aarch64 2>/dev/null)
 A64_SRC   := $(wildcard src/aarch64/*.S)
 A64_OBJ   := $(patsubst src/aarch64/%.S,$(BUILD)/aarch64/%.o,$(A64_SRC))
 A64_C_OBJ := $(BUILD)/aarch64/printf.o $(BUILD)/aarch64/sort.o \
@@ -309,7 +312,7 @@ test-freestanding: $(BUILD)/test_freestanding
 # Prove the scalar fallback: the same differential suites under qemu with an
 # x86-64 CPU that has no AVX2 (Nehalem), so the IFUNC resolvers pick the scalar
 # path (and src/dispatch.c would, on other hosts).
-QEMU_X86 ?= qemu-x86_64-static
+QEMU_X86 ?= $(shell command -v qemu-x86_64-static 2>/dev/null || command -v qemu-x86_64 2>/dev/null)
 test-fallback: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN)
 	$(QEMU_X86) -cpu Nehalem ./$(TEST_BIN)
 	$(QEMU_X86) -cpu Nehalem ./$(TEST_ARENA_BIN)
@@ -550,7 +553,7 @@ wasm-image-serve: wasm-image
 
 # ---- AArch64 port (hand-written assembly) -----------------------------------
 # Cross-compile the aarch64 sources and build + run the same differential test
-# suite under qemu-aarch64-static. Requires aarch64-linux-gnu-gcc and qemu.
+# suite under a QEMU user emulator. Requires aarch64-linux-gnu-gcc and qemu.
 $(BUILD)/aarch64/%.o: src/aarch64/%.S src/aarch64/common_aarch64.inc | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(A64_CC) -c -Isrc/aarch64 -o $@ $<

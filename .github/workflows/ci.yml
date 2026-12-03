@@ -18,7 +18,7 @@ jobs:
       - name: Install toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm qemu-user-static
+          sudo apt-get install -y nasm qemu-user
       - name: Build asm library
         run: make CC=${{ matrix.cc }}
       - name: Differential tests
@@ -63,7 +63,7 @@ jobs:
       - name: Install cross toolchain + qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user-static
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
       - name: Cross-build and run the differential suites under qemu
         run: make test-aarch64
 
@@ -139,7 +139,7 @@ jobs:
       - name: Install toolchains
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm gcc-aarch64-linux-gnu qemu-user-static
+          sudo apt-get install -y nasm gcc-aarch64-linux-gnu qemu-user
       - name: "x86-64: build, install and consume the package"
         run: |
           cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release
@@ -170,4 +170,5 @@ jobs:
           cmake --build build-aarch64 -j
           aarch64-linux-gnu-gcc -O2 -Iinclude -static \
             -o test_a64 tests/test_asmlib.c build-aarch64/libasmlib.a
-          qemu-aarch64-static ./test_a64
+          QEMU_A64=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
+          "$QEMU_A64" ./test_a64
