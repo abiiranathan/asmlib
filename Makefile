@@ -12,7 +12,13 @@ DOXYGEN   ?= doxygen
 SANFLAGS  ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 
 NASMFLAGS := -f elf64 -I src/ -g -F dwarf -Wall -w-reloc-rel-dword
+# Newer distros may default their C compiler to x86-64-v3. The differential
+# harness and the scalar fallback must stay baseline so test-fallback can run
+# them under qemu with -cpu Nehalem.
+HOST_ARCH := $(shell uname -m)
+HOST_BASELINE_FLAGS := $(if $(filter x86_64 amd64,$(HOST_ARCH)),-march=x86-64,)
 CFLAGS    ?= -O2 -Wall -Wextra -Iinclude
+CFLAGS    += $(HOST_BASELINE_FLAGS)
 LDFLAGS   ?=
 
 BUILD     := build
@@ -82,7 +88,9 @@ WASM_CC     ?= clang --target=wasm32-unknown-unknown
 # ---- portable C backend for wasm/freestanding (memory, string, allocator) ---
 LIBC_SRC      := $(wildcard src/libc/*.c)
 LIBC_CFLAGS   := -O2 -std=c11 -ffreestanding -fno-builtin -fno-stack-protector \
-                 -Wall -Wextra -Isrc/libc
+                 -Wall -Wextra -Isrc/libc $(HOST_BASELINE_FLAGS)
+# AArch64 cross builds must not inherit the x86-64 baseline flag.
+A64_LIBC_CFLAGS := $(filter-out $(HOST_BASELINE_FLAGS),$(LIBC_CFLAGS))
 LIBC_TEST_BIN := $(BUILD)/test_portable $(BUILD)/test_portable_alloc $(BUILD)/test_portable_format $(BUILD)/test_portable_scan $(BUILD)/test_portable_alloc_debug $(BUILD)/test_portable_sort
 
 TEST_BIN      := $(BUILD)/test_asmlib
@@ -194,7 +202,7 @@ $(BUILD)/scalar/%.o: src/libc/%.c src/libc/portable.h | $(BUILD)
 
 $(BUILD)/scalar/math/%.o: src/math/%.c include/asmlib_math.h src/math/math_private.h src/math/upstream.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(CC) $(MATH_CFLAGS) -c -o $@ $<
+	$(CC) $(MATH_CFLAGS) $(HOST_BASELINE_FLAGS) -c -o $@ $<
 
 $(SCALAR_LIB): $(SCALAR_OBJ) $(SCALAR_MATH_OBJ) $(BUILD)/arena.o $(BUILD)/ctype.o $(BUILD)/cpu.o
 	$(AR) rcs $@ $^
@@ -432,7 +440,7 @@ example: $(EX_BIN)
 # error-free transforms elsewhere in the library are not contracted.
 $(BUILD)/math/%.o: src/math/%.c include/asmlib_math.h src/math/math_private.h src/math/upstream.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(CC) $(MATH_CFLAGS) -msse4.1 -mfma -fPIC -c -o $@ $<
+	$(CC) $(MATH_CFLAGS) $(HOST_BASELINE_FLAGS) -msse4.1 -mfma -fPIC -c -o $@ $<
 
 $(BUILD)/test_math_%: tests/test_math_%.c tests/math_test.h $(MATH_OBJ) include/asmlib_math.h | $(BUILD)
 	$(CC) $(MATH_CFLAGS) -o $@ $< $(MATH_OBJ) -lm
@@ -560,43 +568,43 @@ $(BUILD)/aarch64/%.o: src/aarch64/%.S src/aarch64/common_aarch64.inc | $(BUILD)
 
 $(BUILD)/aarch64/printf.o: src/libc/printf.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -Isrc/libc -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -Isrc/libc -c -o $@ $<
 
 $(BUILD)/aarch64/sort.o: src/libc/sort.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -Isrc/libc -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -Isrc/libc -c -o $@ $<
 
 $(BUILD)/aarch64/dprintf.o: src/dprintf.c | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/string_extra.o: src/libc/string_extra.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/stdlib.o: src/libc/stdlib.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/strtod.o: src/libc/strtod.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/env.o: src/libc/env.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/errno.o: src/libc/errno.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/process.o: src/libc/process.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(BUILD)/aarch64/stdio.o: src/stdio.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(A64_CC) $(A64_LIBC_CFLAGS) -c -o $@ $<
 
 $(A64_STATIC): $(A64_OBJ) $(A64_C_OBJ)
 	$(A64_AR) rcs $@ $^
