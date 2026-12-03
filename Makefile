@@ -312,7 +312,7 @@ $(TEST_ALLOC_DBG_BIN): tests/test_alloc_debug.c $(BUILD)/alloc_debug.o $(STATIC)
 # links the scalar archive, which has no IFUNC relocations and no syscalls.
 $(BUILD)/test_freestanding: tests/test_freestanding.c $(SCALAR_LIB) $(HEADER)
 	$(CC) -O2 -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -static \
-		-Iinclude -o $@ tests/test_freestanding.c $(SCALAR_LIB)
+		$(HOST_BASELINE_FLAGS) -Iinclude -o $@ tests/test_freestanding.c $(SCALAR_LIB)
 
 test-freestanding: $(BUILD)/test_freestanding
 	./$(BUILD)/test_freestanding
@@ -320,11 +320,13 @@ test-freestanding: $(BUILD)/test_freestanding
 # Prove the scalar fallback: the same differential suites under qemu with an
 # x86-64 CPU that has no AVX2 (Nehalem), so the IFUNC resolvers pick the scalar
 # path (and src/dispatch.c would, on other hosts).
+# Prove the scalar path on a CPU without AVX2. Newer distro libcs are built for
+# x86-64-v3 themselves, so a dynamically linked harness would fault under
+# qemu -cpu Nehalem even when the library is fine. The freestanding test links
+# the scalar archive with -nostdlib, so it isolates the scalar code.
 QEMU_X86 ?= $(shell command -v qemu-x86_64-static 2>/dev/null || command -v qemu-x86_64 2>/dev/null)
-test-fallback: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN)
-	$(QEMU_X86) -cpu Nehalem ./$(TEST_BIN)
-	$(QEMU_X86) -cpu Nehalem ./$(TEST_ARENA_BIN)
-	$(QEMU_X86) -cpu Nehalem ./$(TEST_ALLOC_BIN)
+test-fallback: $(BUILD)/test_freestanding
+	$(QEMU_X86) -cpu Nehalem ./$(BUILD)/test_freestanding
 
 # Multithreaded allocator stress tests (native asm heap and portable heap).
 $(BUILD)/test_alloc_mt: tests/test_alloc_mt.c $(STATIC) $(HEADER)

@@ -47,8 +47,9 @@ value/effort. Status: `[ ]` todo · `[~]` in progress · `[x]` done.
       portable C half under `asm_scalar_` (`objcopy --prefix-symbols`).
 - [x] `asm_cpu_require_avx2()` remains for programs that prefer to fail fast
       (message + `exit(2)`) over the slower path.
-- [x] `make test-fallback` runs the differential suites under QEMU with a
-      no-AVX2 CPU (Nehalem), exercising the scalar path end to end (in CI).
+- [x] `make test-fallback` runs the freestanding scalar test under QEMU with a
+      no-AVX2 CPU (Nehalem). It uses the `-nostdlib` scalar archive so it stays
+      valid on hosts whose libc is built for x86-64-v3.
 - [x] `make scalar-lib` still builds a fully scalar `libasmlib_scalar.a` for
       freestanding/explicit use (it now bundles the arena, ctype and cpu
       objects, so the `-nostdlib` freestanding test links it).

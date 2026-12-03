@@ -115,11 +115,13 @@ library. `asm_cpu_has_avx2()` reports the choice; `asm_cpu_require_avx2()` is
 available if a program would rather fail fast (message + `exit(2)`) than run the
 slower path.
 
-`make test-fallback` runs the differential suites under QEMU with a CPU that has
-no AVX2 (Nehalem), which exercises the scalar path end to end. For a purely
-scalar build there is also `make scalar-lib` → `build/libasmlib_scalar.a` (the
-portable C backend, no SSE4.1/FMA, same `asm_*` names); the `-nostdlib`
-freestanding test links that archive, since IFUNC relocations need a C runtime.
+`make test-fallback` runs the freestanding scalar test under QEMU with a CPU
+that has no AVX2 (Nehalem). The test links `libasmlib_scalar.a` with
+`-nostdlib`, so it also works on newer distros whose host libc is itself built
+for x86-64-v3. For a purely scalar build there is also `make scalar-lib` →
+`build/libasmlib_scalar.a` (the portable C backend, no SSE4.1/FMA, same `asm_*`
+names); the `-nostdlib` freestanding test links that archive, since IFUNC
+relocations need a C runtime.
 
 The native math kernels additionally use FMA (`-mfma`), which AVX2 implies on
 every real CPU; the wasm32 build uses no FMA. On AArch64, NEON is part of the
@@ -145,7 +147,7 @@ make test-libc  # run the portable (wasm) memory/string/allocator tests
 make test-freestanding  # -nostdlib smoke: arena/math/format/scan/linalg, no OS
 make scalar-lib # non-AVX2 fallback library (portable C backend)
 make test-scalar    # run the portable tests against the scalar library
-make test-fallback  # run the differential suites with no AVX2 (under qemu)
+make test-fallback  # run the freestanding scalar test with no AVX2 (under qemu)
 make test-mt    # run the multithreaded allocator stress tests
 make bench-math # benchmark the math library against the host libm
 make wasm       # build the freestanding wasm32 module (math + portable libc)
