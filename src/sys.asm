@@ -21,11 +21,21 @@ default rel
 
 %include "common.inc"
 
+%define SYS_read    0                   ; read(fd, buf, count)
+%define SYS_write   1                   ; write(fd, buf, count)
+%define SYS_close   3                   ; close(fd)
+%define SYS_lseek   8                   ; lseek(fd, offset, whence)
 %define SYS_mmap    9                   ; mmap(addr, len, prot, flags, fd, off)
 %define SYS_munmap  11                  ; munmap(addr, len)
-%define SYS_write   1                   ; write(fd, buf, count)
+%define SYS_getpid  39                  ; getpid()
+%define SYS_kill    62                  ; kill(pid, sig)
+%define SYS_exit_group 231              ; exit_group(status)
+%define SYS_openat  257                 ; openat(dirfd, path, flags, mode)
+%define SYS_unlinkat 263                ; unlinkat(dirfd, path, flags)
+%define SYS_renameat 264                ; renameat(olddirfd, old, newfd, new)
 %define PROT_RW     3                   ; PROT_READ | PROT_WRITE
 %define MAP_ANON_PRIV 0x22              ; MAP_PRIVATE | MAP_ANONYMOUS
+%define AT_FDCWD    (-100)              ; openat: interpret path from cwd
 %define ERR_LIMIT   (-4095)             ; values in [-4095,-1] encode -errno
 
 section .text
@@ -103,6 +113,106 @@ asm_sys_write:
     mov     eax, SYS_write              ; eax = 1 (write syscall number)
     syscall                             ; rdi/rsi/rdx already hold fd/buf/count
     ret                                 ; return the kernel result in rax
+
+;==============================================================================
+; long asm_sys_read(int fd, void *buf, size_t count)
+;------------------------------------------------------------------------------
+; Raw read(2). Returns the number of bytes read (0 at EOF) or -errno.
+;==============================================================================
+global asm_sys_read:function
+asm_sys_read:
+    mov     eax, SYS_read               ; eax = 0 (read syscall number)
+    syscall                             ; rdi/rsi/rdx = fd/buf/count
+    ret
+
+;==============================================================================
+; int asm_sys_close(int fd)
+;------------------------------------------------------------------------------
+; Raw close(2). Returns 0 or -errno.
+;==============================================================================
+global asm_sys_close:function
+asm_sys_close:
+    mov     eax, SYS_close              ; eax = 3 (close syscall number)
+    syscall
+    ret
+
+;==============================================================================
+; long asm_sys_lseek(int fd, long offset, int whence)
+;------------------------------------------------------------------------------
+; Raw lseek(2). Returns the new offset or -errno.
+;==============================================================================
+global asm_sys_lseek:function
+asm_sys_lseek:
+    mov     eax, SYS_lseek              ; eax = 8 (lseek syscall number)
+    syscall
+    ret
+
+;==============================================================================
+; int asm_sys_openat(int dirfd, const char *path, int flags, int mode)
+;------------------------------------------------------------------------------
+; Raw openat(2). Pass AT_FDCWD (-100) as dirfd for a cwd-relative path.
+; Returns a file descriptor or -errno.
+;
+; The fourth syscall argument travels in r10, not rcx (which `syscall` uses for
+; the return address), so the mode is moved there before entering the kernel.
+;==============================================================================
+global asm_sys_openat:function
+asm_sys_openat:
+    mov     r10d, ecx                   ; syscall arg4 = mode (from C arg4)
+    mov     eax, SYS_openat             ; eax = 257
+    syscall
+    ret
+
+;==============================================================================
+; int asm_sys_unlinkat(int dirfd, const char *path, int flags)
+;------------------------------------------------------------------------------
+; Raw unlinkat(2); with AT_REMOVEDIR (0x200) it removes an empty directory.
+;==============================================================================
+global asm_sys_unlinkat:function
+asm_sys_unlinkat:
+    mov     eax, SYS_unlinkat           ; eax = 263
+    syscall
+    ret
+
+;==============================================================================
+; int asm_sys_renameat(int olddirfd, const char *oldpath,
+;                      int newdirfd, const char *newpath)
+;==============================================================================
+global asm_sys_renameat:function
+asm_sys_renameat:
+    mov     r10, rcx                    ; syscall arg4 = newpath (from C arg4)
+    mov     eax, SYS_renameat           ; eax = 264
+    syscall
+    ret
+
+;==============================================================================
+; int asm_sys_getpid(void)
+;==============================================================================
+global asm_sys_getpid:function
+asm_sys_getpid:
+    mov     eax, SYS_getpid             ; eax = 39
+    syscall
+    ret
+
+;==============================================================================
+; int asm_sys_kill(int pid, int sig)
+;==============================================================================
+global asm_sys_kill:function
+asm_sys_kill:
+    mov     eax, SYS_kill               ; eax = 62
+    syscall
+    ret
+
+;==============================================================================
+; void asm_sys_exit_group(int status)   (does not return)
+;------------------------------------------------------------------------------
+; Terminate every thread in the process. Used by exit()/_Exit()/abort().
+;==============================================================================
+global asm_sys_exit_group:function
+asm_sys_exit_group:
+    mov     eax, SYS_exit_group         ; eax = 231
+    syscall                             ; the kernel never returns
+    ud2                                 ; unreachable: trap if it somehow does
 
 ;==============================================================================
 ; void *asm_sys_alloc(size_t size, void *ctx)

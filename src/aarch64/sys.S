@@ -99,6 +99,115 @@ asm_sys_write:
     .size asm_sys_write, .-asm_sys_write
 
 /*==============================================================================
+ * long asm_sys_read(int fd, void *buf, size_t count)
+ *============================================================================*/
+    .globl asm_sys_read
+    .type  asm_sys_read, %function
+    .p2align 2
+asm_sys_read:
+    mov     x8, #SYS_read               /* x8 = 63 (read syscall number)        */
+    svc     #0
+    ret
+    .size asm_sys_read, .-asm_sys_read
+
+/*==============================================================================
+ * int asm_sys_close(int fd)
+ *============================================================================*/
+    .globl asm_sys_close
+    .type  asm_sys_close, %function
+    .p2align 2
+asm_sys_close:
+    mov     x8, #SYS_close              /* x8 = 57 (close syscall number)       */
+    svc     #0
+    ret
+    .size asm_sys_close, .-asm_sys_close
+
+/*==============================================================================
+ * long asm_sys_lseek(int fd, long offset, int whence)
+ *============================================================================*/
+    .globl asm_sys_lseek
+    .type  asm_sys_lseek, %function
+    .p2align 2
+asm_sys_lseek:
+    mov     x8, #SYS_lseek              /* x8 = 62 (lseek syscall number)       */
+    svc     #0
+    ret
+    .size asm_sys_lseek, .-asm_sys_lseek
+
+/*==============================================================================
+ * int asm_sys_openat(int dirfd, const char *path, int flags, int mode)
+ *============================================================================*/
+    .globl asm_sys_openat
+    .type  asm_sys_openat, %function
+    .p2align 2
+asm_sys_openat:
+    mov     x8, #SYS_openat             /* x8 = 56 (openat syscall number)      */
+    svc     #0
+    ret
+    .size asm_sys_openat, .-asm_sys_openat
+
+/*==============================================================================
+ * int asm_sys_unlinkat(int dirfd, const char *path, int flags)
+ *============================================================================*/
+    .globl asm_sys_unlinkat
+    .type  asm_sys_unlinkat, %function
+    .p2align 2
+asm_sys_unlinkat:
+    mov     x8, #SYS_unlinkat           /* x8 = 35 (unlinkat syscall number)    */
+    svc     #0
+    ret
+    .size asm_sys_unlinkat, .-asm_sys_unlinkat
+
+/*==============================================================================
+ * int asm_sys_renameat(int olddirfd, const char *oldpath,
+ *                      int newdirfd, const char *newpath)
+ *============================================================================*/
+    .globl asm_sys_renameat
+    .type  asm_sys_renameat, %function
+    .p2align 2
+asm_sys_renameat:
+    mov     x8, #SYS_renameat           /* x8 = 38 (renameat syscall number)    */
+    svc     #0
+    ret
+    .size asm_sys_renameat, .-asm_sys_renameat
+
+/*==============================================================================
+ * int asm_sys_getpid(void)
+ *============================================================================*/
+    .globl asm_sys_getpid
+    .type  asm_sys_getpid, %function
+    .p2align 2
+asm_sys_getpid:
+    mov     x8, #SYS_getpid             /* x8 = 172 (getpid syscall number)     */
+    svc     #0
+    ret
+    .size asm_sys_getpid, .-asm_sys_getpid
+
+/*==============================================================================
+ * int asm_sys_kill(int pid, int sig)
+ *============================================================================*/
+    .globl asm_sys_kill
+    .type  asm_sys_kill, %function
+    .p2align 2
+asm_sys_kill:
+    mov     x8, #SYS_kill               /* x8 = 129 (kill syscall number)       */
+    svc     #0
+    ret
+    .size asm_sys_kill, .-asm_sys_kill
+
+/*==============================================================================
+ * void asm_sys_exit_group(int status)   (noreturn)
+ *============================================================================*/
+    .globl asm_sys_exit_group
+    .type  asm_sys_exit_group, %function
+    .p2align 2
+asm_sys_exit_group:
+    mov     x8, #SYS_exit_group         /* x8 = 94 (exit_group syscall number)  */
+    svc     #0
+1:  b       1b                          /* the kernel never returns here        */
+    .size asm_sys_exit_group, .-asm_sys_exit_group
+
+/*==============================================================================
  * void *asm_sys_alloc(size_t size, void *ctx)
  *------------------------------------------------------------------------------
  * Arena-compatible allocation callback (ctx is unused).

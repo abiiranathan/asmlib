@@ -103,3 +103,24 @@ value/effort. Status: `[ ]` todo · `[~]` in progress · `[x]` done.
 - [ ] (later) `%m` (strerror), locale-aware grouping, and exact `long double`
       formatting on targets where `long double` is binary128.
 
+## Phase 8 — Broader libc drop-in coverage
+- [x] String parity: `strcpy`/`strcat`, `strdup`/`strndup`, `strtok`/
+      `strtok_r`/`strsep`, `strcoll`/`strxfrm`, `strerror`/`strerror_r`/
+      `strsignal`.
+- [x] Integer conversions and utilities: `ato*`, `strtol`/`strtoul`/`strtoll`/
+      `strtoull` with base detection and ERANGE, `abs`/`labs`/`llabs`,
+      `div`/`ldiv`/`lldiv`, `rand`/`srand`/`rand_r`/`random`/`srandom`,
+      thread-local `asm_errno`.
+- [x] Environment and process: `getenv`/`setenv`/`unsetenv`/`putenv`/
+      `clearenv`, `atexit`/`at_quick_exit`/`exit`/`_Exit`/`quick_exit`/`abort`.
+- [x] Buffered stdio over raw syscalls: file lifecycle, buffered read/write,
+      line input, ungetc, seeking, buffering control, `fprintf`/`vfprintf`,
+      `perror`, `remove`/`rename`, and the three standard streams.
+- [x] Binary compatibility: `make libc-compat` produces a standard-symbol
+      archive for `-nostdlib` programs; `make test-libc-compat` verifies it.
+- [x] Floating-point scanning: `strtod` with exact big-integer rounding
+      (decimal and C99 hex, inf/nan, ERANGE), plus `strtof`/`strtold`/`atof`.
+- [ ] (later) Floating-point conversions in `sscanf` (`%f`/`%e`/`%g`/`%a`).
+- [ ] (later) Locale (`locale.h`, multibyte/wchar), `time.h`, `signal.h`,
+      `setjmp.h`, and the POSIX process/filesystem/socket APIs.
+

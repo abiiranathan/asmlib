@@ -7,6 +7,35 @@ All notable changes to asmlib. The format follows
 ## [Unreleased]
 
 ### Added
+- Expanded libc surface. New freestanding C implementations (all backends):
+  `strcpy`, `strcat`, `strdup`, `strndup`, `strtok`, `strtok_r`, `strsep`,
+  `strcoll`, `strxfrm`, `strerror`, `strerror_r`, `strsignal`; the integer
+  conversion family `atoi`/`atol`/`atoll`, `strtol`/`strtoul`/`strtoll`/
+  `strtoull` with C99 base detection and ERANGE saturation; `abs`/`labs`/
+  `llabs`, `div`/`ldiv`/`lldiv`, `rand`/`srand`/`rand_r`/`random`/`srandom`;
+  `getenv`/`setenv`/`unsetenv`/`putenv`/`clearenv`; `atexit`/`at_quick_exit`/
+  `exit`/`_Exit`/`quick_exit`/`abort`; and a thread-local `asm_errno` with
+  `asm_errno_location()`.
+- Correctly-rounded floating-point scanning: `strtod`, `strtof`, `strtold` and
+  `atof`, including decimal and C99 hex (`0x1.8p3`) forms, `inf`/`nan`,
+  `endptr`, overflow/underflow and `ERANGE`. The decimal path uses an exact
+  big-integer quotient, so `strtod` matches glibc bit for bit.
+- Buffered stdio (`src/stdio.c`, native backends) over raw syscalls:
+  `fopen`/`fdopen`/`fclose`, `fread`/`fwrite`, `fgetc`/`getc`/`getchar`,
+  `fputc`/`putc`/`putchar`, `fgets`/`fputs`/`puts`, `ungetc`, `fseek`/`ftell`/
+  `rewind`, `feof`/`ferror`/`clearerr`/`fileno`, `setvbuf`/`setbuf`,
+  `fprintf`/`vfprintf`, `perror`, `remove`/`rename`, plus `stdin`/`stdout`/
+  `stderr` equivalents.
+- New raw syscall wrappers (`read`, `close`, `lseek`, `openat`, `unlinkat`,
+  `renameat`, `getpid`, `kill`, `exit_group`) for x86-64 and AArch64.
+- `make libc-compat` builds `build/libasmlib_libc.a`, a standard-symbol archive
+  (all `asm_*` symbols renamed) for static `-nostdlib` programs, and
+  `make test-libc-compat` proves it with a freestanding program using standard
+  names and its own `_start`.
+- `tests/test_libc.c` differential/behavioural tests for the expanded surface,
+  run under `make test` and `test-aarch64`.
+
+### Added (formatting)
 - Full C99 `printf` family in the freestanding C engine (`src/libc/printf.c`),
   linked into every backend: `snprintf`/`vsnprintf`, `sprintf`/`vsprintf`,
   `asprintf`/`vasprintf`, and (native, via a raw `write` syscall) `dprintf`/

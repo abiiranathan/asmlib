@@ -84,8 +84,15 @@ libc, no libm, and it compiles on x86-64, AArch64 and wasm32.
   `PROT_NONE` page.
 * **Differential tested**: 7M+ checks pass against the host libc over
   exhaustive and randomised inputs, including all alignments and edge sizes.
-* **Two usage modes**: call the `asm_*` names, or define
-  `ASMLIB_ENABLE_LIBC_ALIASES` to transparently replace the standard names.
+* **Expanded libc surface**: in addition to the hot memory/string routines, the
+  library now provides `strcpy`/`strcat`/`strdup`/`strtok_r`, the full
+  `strto*`/`ato*` integer conversions with `errno`, `abs`/`div`/`rand`,
+  `getenv`/`setenv`, `atexit`/`exit`, and buffered `fopen`/`fread`/`fwrite`/
+  `fgets`/`fprintf` stdio on raw syscalls. `make libc-compat` turns the whole
+  surface into a standard-name archive for `-nostdlib` programs.
+* **Three usage modes**: call the `asm_*` names, define
+  `ASMLIB_ENABLE_LIBC_ALIASES` to transparently replace the standard names at
+  the source level, or link `build/libasmlib_libc.a` for the standard symbols.
 * **Three portability tiers**: native x86-64 (NASM) and AArch64 (GNU as)
   assembly behind one `asm_*` API — the AArch64 build is cross-compiled and run
   under QEMU in CI — plus a portable C backend (`src/libc/`) for WebAssembly and
@@ -231,8 +238,31 @@ To replace libc transparently in an existing source file:
 ```c
 #define ASMLIB_ENABLE_LIBC_ALIASES 1
 #include "asmlib.h"
-/* memcpy, strlen, strcmp, ... now expand to the asm_* implementations */
+/* memcpy, strlen, strcmp, strtol, fopen, ... now expand to the asm_* ones */
 ```
+
+For a *binary* drop-in, `make libc-compat` builds
+`build/libasmlib_libc.a`, an archive whose exported symbols are the standard
+names (`memcpy`, `malloc`, `printf`, `fopen`, `snprintf`, `qsort`, `sin`, ...).
+It is built from the portable scalar backend so it works in a static
+`-nostdlib` program with no dynamic loader (the native archive uses IFUNC
+resolvers that only a hosted loader can apply):
+
+```sh
+make libc-compat
+cc -O2 -ffreestanding -fno-builtin -nostdlib -static -no-pie \
+   -Iinclude app.c start.S build/libasmlib_libc.a
+```
+
+A freestanding process has no thread pointer, so the compat archive's `errno`
+is an ordinary global (the hosted library keeps it thread-local) and
+`__errno_location()` is provided for glibc-style headers.
+`tests/test_libc_compat.c` is a freestanding smoke test that uses only standard
+names and links that archive with its own `_start`. The covered surface is the
+ISO C string/ctype/conversion/stdlib subset documented above plus buffered
+stdio, the printf family, qsort/bsearch, the allocator and the math library; it
+is not yet a complete libc (no locale, wide characters, signals, time, threads
+or the full POSIX filesystem/network API).
 
 ## API
 
@@ -250,12 +280,23 @@ To replace libc transparently in an existing source file:
 | `void *asm_memchr(const void *s, int c, size_t n)` | first match |
 | `void *asm_memrchr(const void *s, int c, size_t n)` | last match |
 
-### String (`string.asm`)
+### String (`string.asm`, `string_extra.c`)
 `asm_strlen`, `asm_strnlen`, `asm_strncpy`, `asm_strncat`, `asm_stpncpy`,
 `asm_strlcpy`, `asm_strlcat`.
-The unbounded `strcpy`, `stpcpy` and `strcat` are deliberately not provided;
-use the length-bounded `strlcpy`/`strlcat` or `strncpy`/`strncat` so a
-destination buffer cannot be overrun.
+
+For drop-in libc compatibility the unbounded `asm_strcpy`/`asm_strcat` are now
+also available. They follow the C contract (the caller guarantees room); prefer
+the length-bounded `asm_strlcpy`/`asm_strlcat` or `asm_strncpy`/`asm_strncat`
+in new code so a destination buffer cannot be overrun.
+
+### Remaining string interface (`string_extra.c`)
+`asm_strcpy`, `asm_strcat`, `asm_strdup`, `asm_strndup`, `asm_strtok`,
+`asm_strtok_r`, `asm_strsep`, `asm_strerror`, `asm_strerror_r`,
+`asm_strsignal`, `asm_strcoll`, `asm_strxfrm`.
+The C locale is the only locale: collation is byte order and `strxfrm` is the
+identity transform. `asm_strerror` uses a built-in Linux errno table and returns
+a pointer to static storage; `asm_strerror_r` fills a caller buffer (POSIX
+return convention).
 
 ### Comparison (`strcmp.asm`)
 `asm_strcmp`, `asm_strncmp`, `asm_strcasecmp`, `asm_strncasecmp`
@@ -264,6 +305,59 @@ destination buffer cannot be overrun.
 ### Searching (`search.asm`)
 `asm_strchr`, `asm_strrchr`, `asm_strstr`, `asm_memmem`, `asm_strspn`,
 `asm_strcspn`, `asm_strpbrk`.
+
+### Conversions and utilities (`stdlib.c`)
+The OS-independent half of `<stdlib.h>`:
+
+| Group | Functions |
+|---|---|
+| integer scanning | `asm_atoi`, `asm_atol`, `asm_atoll`, `asm_strtol`, `asm_strtoul`, `asm_strtoll`, `asm_strtoull` |
+| float scanning | `asm_strtod`, `asm_strtof`, `asm_strtold`, `asm_atof` |
+| arithmetic | `asm_abs`, `asm_labs`, `asm_llabs`, `asm_div`, `asm_ldiv`, `asm_lldiv` |
+| PRNG | `asm_rand`, `asm_srand`, `asm_rand_r`, `asm_random`, `asm_srandom` |
+
+The integer `strto*` family implements C99 base detection (`0` prefix octal,
+`0x` hex), `endptr`, sign handling, and saturation to the destination range with
+`asm_errno = ERANGE` on overflow. Invalid bases set `EINVAL`. `asm_errno` is
+thread-local on native targets and is also reachable through
+`asm_errno_location()`.
+
+`asm_strtod` parses decimal and C99 hexadecimal (`0x1.8p3`) forms, optional
+sign/whitespace, `inf`/`infinity` and `nan(...)`, and rounds **correctly**
+(round half to even against the exact big-integer value), so its result matches
+glibc bit for bit. `asm_strtof` is obtained by rounding the correctly-rounded
+double result to `float`; `asm_strtold` widens that double to `long double` on
+targets where `long double` is wider (it is omitted on wasm32, where binary128
+would pull in soft-float runtime helpers that a no-import module cannot use).
+
+> The freestanding scalar archive stores `asm_errno` as an ordinary global
+> (there is no thread pointer under `-nostdlib`); the hosted native library
+> keeps it thread-local.
+
+### Environment and process (`env.c`, `process.c`)
+`asm_getenv`, `asm_setenv`, `asm_unsetenv`, `asm_putenv`, `asm_clearenv`;
+`asm_atexit`, `asm_at_quick_exit`, `asm_exit`, `asm__Exit`, `asm_quick_exit`,
+`asm_abort`. The process functions drive `exit_group`/`kill` through the raw
+syscall layer when it is present and fall back to a trap on freestanding
+targets; `atexit` keeps up to 64 handlers.
+
+### Buffered stdio (`stdio.c`, native backends)
+A buffered `<stdio.h>` over raw `openat`/`read`/`write`/`lseek`/`close`/
+`unlinkat`/`renameat` syscalls, so even formatted file I/O needs no host libc:
+
+| Group | Functions |
+|---|---|
+| lifecycle | `asm_fopen`, `asm_fdopen`, `asm_fclose`, `asm_fflush`, `asm_remove`, `asm_rename` |
+| reads | `asm_fread`, `asm_fgetc`, `asm_getc`, `asm_getchar`, `asm_fgets`, `asm_ungetc` |
+| writes | `asm_fwrite`, `asm_fputc`, `asm_putc`, `asm_putchar`, `asm_fputs`, `asm_puts` |
+| positioning | `asm_fseek`, `asm_ftell`, `asm_rewind`, `asm_feof`, `asm_ferror`, `asm_clearerr`, `asm_fileno` |
+| buffering | `asm_setvbuf`, `asm_setbuf` |
+| formatted | `asm_fprintf`, `asm_vfprintf`, `asm_perror` |
+
+The predefined streams are `asm_stdin`, `asm_stdout` and `asm_stderr`; stdout
+is line-buffered and stderr is unbuffered. `asm_fprintf` shares the
+correctly-rounded printf engine, so `%f`/`%e`/`%g`/`%a` behave exactly as in
+`asm_snprintf`. stdio is compiled only for the OS-backed (Linux) backends.
 
 ### Character classification (`ctype.asm`)
 `asm_toupper`, `asm_tolower`, `asm_isalpha`, `asm_isdigit`, `asm_isalnum`,
@@ -689,6 +783,16 @@ suppression, literals and whitespace, and uses guard pages to prove the source
 is never read past its NUL and that `%s`/`%c` never write past the declared
 width. It runs under `make test`, `test-aarch64`, `test-libc` and `test-asan`.
 
+`tests/test_libc.c` covers the expanded libc surface: the string extras,
+integer conversions (compared against the host `strtol`/`strtoul` including
+`endptr` and ERANGE), `strtod` (bit-for-bit against the host, including hex
+floats and subnormals), abs/div, rand determinism, environment mutation, exit
+status plus `atexit` ordering (in a forked child), and buffered stdio
+(formatted writes, append, seek/tell, fgets/fread/ungetc, setvbuf, fdopen,
+rename/remove) with the file read back through the host stdio. It runs under
+`make test` and `test-aarch64`. `make test-libc-compat` additionally builds and
+runs a `-nostdlib` program against the standard-name archive.
+
 `tests/test_linalg.c` checks the vector/matrix/quaternion port against
 hand-computed values, a small independent scalar reference and algebraic
 identities: cross/dot/normalisation, `M * M⁻¹ = I` for Mat3 and Mat4,
@@ -848,13 +952,17 @@ OS, no libc.
 
 | Layer | OS / libc | Notes |
 |---|---|---|
-| `asm_sys_mmap`/`munmap`/`alloc`/`free` | Linux syscalls | the only platform-specific code |
+| `asm_sys_mmap`/`munmap`/`read`/`write`/`openat`/`lseek`/`close`/`unlinkat`/`renameat`/`exit_group`/`kill` | Linux syscalls | the only platform-specific code |
 | `asm_arena_init_mmap` | Linux syscalls | lives in the sys module, so `arena.asm` stays OS-free |
 | `asm_malloc` heap | Linux syscalls + TLS | needs a runtime that set up the thread pointer |
 | memory / string / comparison / search / ctype | none | link under `-nostdlib` |
+| string extras / strto* / abs / div / rand | none | freestanding C, all backends |
+| environment (`asm_getenv`, `asm_setenv`, ...) | `environ` (weak) | self-manages a private vector when no runtime environment exists |
+| exit / abort / atexit | weak syscall refs | falls back to a trap where `exit_group`/`kill` are absent |
 | arena (`asm_arena_init`, `asm_arena_init_grow`) | none | caller memory or caller `alloc`/`free` callbacks; pulls no syscalls |
 | math (`src/math/`) | none | no `errno`, no FP environment, no global state |
 | format / scan | none | |
+| buffered stdio | Linux syscalls | native backends only, no libc underneath |
 | vector / matrix / quaternion | none | header-only on the math routines |
 
 `ASMLIB_OS_HEAP` in `asmlib.h` is 1 on Linux and 0 elsewhere, so callers can

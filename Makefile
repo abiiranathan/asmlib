@@ -5,6 +5,8 @@
 NASM      ?= nasm
 CC        ?= gcc
 AR        ?= ar
+NM        ?= nm
+OBJCOPY   ?= objcopy
 VALGRIND  ?= valgrind
 DOXYGEN   ?= doxygen
 SANFLAGS  ?= -fsanitize=address,undefined -fno-omit-frame-pointer
@@ -26,9 +28,12 @@ OBJ       := $(patsubst src/%.asm,$(BUILD)/%.o,$(CORE_ASM))
 AVX2_OBJ  := $(addprefix $(BUILD)/avx2/,$(addsuffix .o,$(HOT)))
 SCALAR_HOT_OBJ := $(BUILD)/scalar_hot/mem.o $(BUILD)/scalar_hot/str.o
 # Portable C engine objects linked into the native libraries: the full printf
-# family (src/libc/printf.c), qsort/bsearch (src/libc/sort.c) and the fd output
-# layer (src/dprintf.c).
-NATIVE_C_OBJ := $(BUILD)/printf.o $(BUILD)/sort.o $(BUILD)/dprintf.o
+# family (src/libc/printf.c), qsort/bsearch (src/libc/sort.c), the fd output
+# layer (src/dprintf.c), the expanded libc surface (string/stdlib/env/errno/
+# process) and buffered stdio.
+NATIVE_C_OBJ := $(BUILD)/printf.o $(BUILD)/sort.o $(BUILD)/dprintf.o \
+                $(BUILD)/string_extra.o $(BUILD)/stdlib.o $(BUILD)/strtod.o \
+                $(BUILD)/env.o $(BUILD)/errno.o $(BUILD)/process.o $(BUILD)/stdio.o
 # Hosted Linux x86-64 resolves the hot routines with ELF IFUNC (no per-call
 # cost); every other host uses the portable branch dispatcher.
 HOST_IFUNC := $(if $(filter Linux,$(shell uname -s)),$(if $(filter x86_64 amd64,$(shell uname -m)),1,),0)
@@ -50,7 +55,12 @@ A64_AR    ?= aarch64-linux-gnu-ar
 A64_QEMU  ?= qemu-aarch64-static
 A64_SRC   := $(wildcard src/aarch64/*.S)
 A64_OBJ   := $(patsubst src/aarch64/%.S,$(BUILD)/aarch64/%.o,$(A64_SRC))
-A64_C_OBJ := $(BUILD)/aarch64/printf.o $(BUILD)/aarch64/sort.o $(BUILD)/aarch64/dprintf.o
+A64_C_OBJ := $(BUILD)/aarch64/printf.o $(BUILD)/aarch64/sort.o \
+             $(BUILD)/aarch64/dprintf.o $(BUILD)/aarch64/string_extra.o \
+             $(BUILD)/aarch64/stdlib.o $(BUILD)/aarch64/strtod.o \
+             $(BUILD)/aarch64/env.o \
+             $(BUILD)/aarch64/errno.o $(BUILD)/aarch64/process.o \
+             $(BUILD)/aarch64/stdio.o
 A64_STATIC:= $(BUILD)/aarch64/libasmlib.a
 A64_CFLAGS?= -O2 -Wall -Wextra -Iinclude -Isrc/aarch64 -static
 
@@ -79,6 +89,7 @@ TEST_FORMAT_BIN := $(BUILD)/test_format
 TEST_SCAN_BIN   := $(BUILD)/test_scan
 TEST_LINALG_BIN := $(BUILD)/test_linalg
 TEST_SORT_BIN   := $(BUILD)/test_sort
+TEST_LIBC_BIN   := $(BUILD)/test_libc
 TEST_THREADS_BIN:= $(BUILD)/test_alloc_threads
 TEST_ALLOC_DBG_BIN := $(BUILD)/test_alloc_debug
 TEST_MT_BIN   := $(BUILD)/test_alloc_mt $(BUILD)/test_portable_alloc_mt
@@ -90,7 +101,7 @@ SCAN_BENCH_BIN  := $(BUILD)/scan_bench
 PERF_BIN      := $(BUILD)/perfbench
 EX_BIN        := $(BUILD)/example
 
-.PHONY: all test test-valgrind test-asan test-math test-libc test-mt bench bench-arena bench-alloc bench-math bench-format bench-scan perfbench example clean wasm wasm-lib wasm-example wasm-serve wasm-image wasm-image-example wasm-image-serve test-aarch64 aarch64 fuzz scalar-lib test-scalar test-freestanding test-fallback install uninstall pkgconfig docs
+.PHONY: all test test-valgrind test-asan test-math test-libc test-mt bench bench-arena bench-alloc bench-math bench-format bench-scan perfbench example clean wasm wasm-lib wasm-example wasm-serve wasm-image wasm-image-example wasm-image-serve test-aarch64 aarch64 fuzz scalar-lib test-scalar test-freestanding test-fallback install uninstall pkgconfig docs libc-compat test-libc-compat
 
 all: $(STATIC) $(SHARED)
 
@@ -140,6 +151,27 @@ $(BUILD)/sort.o: src/libc/sort.c src/libc/portable.h | $(BUILD)
 $(BUILD)/dprintf.o: src/dprintf.c | $(BUILD)
 	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
 
+$(BUILD)/string_extra.o: src/libc/string_extra.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/stdlib.o: src/libc/stdlib.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/strtod.o: src/libc/strtod.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/env.o: src/libc/env.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/errno.o: src/libc/errno.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/process.o: src/libc/process.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -fPIC -c -o $@ $<
+
+$(BUILD)/stdio.o: src/stdio.c src/libc/portable.h | $(BUILD)
+	$(CC) $(LIBC_CFLAGS) -Isrc/libc -fPIC -c -o $@ $<
+
 # ---- scalar x86-64 fallback library -----------------------------------------
 # The portable C backend compiled natively without SSE4.1/FMA and exported under
 # the same asm_* names: a working (slower) fallback for x86-64 CPUs that lack
@@ -149,10 +181,13 @@ $(BUILD)/dprintf.o: src/dprintf.c | $(BUILD)
 SCALAR_OBJ      := $(patsubst src/libc/%.c,$(BUILD)/scalar/%.o,$(LIBC_SRC))
 SCALAR_MATH_OBJ := $(patsubst src/math/%.c,$(BUILD)/scalar/math/%.o,$(MATH_SRC))
 SCALAR_LIB      := $(BUILD)/libasmlib_scalar.a
+# The scalar/freestanding archive cannot assume a thread pointer, so its errno
+# is an ordinary global rather than TLS.
+SCALAR_CFLAGS   := $(LIBC_CFLAGS) -DASMLIB_NO_TLS
 
 $(BUILD)/scalar/%.o: src/libc/%.c src/libc/portable.h | $(BUILD)
 	@mkdir -p $(dir $@)
-	$(CC) $(LIBC_CFLAGS) -c -o $@ $<
+	$(CC) $(SCALAR_CFLAGS) -c -o $@ $<
 
 $(BUILD)/scalar/math/%.o: src/math/%.c include/asmlib_math.h src/math/math_private.h src/math/upstream.h | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -163,6 +198,57 @@ $(SCALAR_LIB): $(SCALAR_OBJ) $(SCALAR_MATH_OBJ) $(BUILD)/arena.o $(BUILD)/ctype.
 
 scalar-lib: $(SCALAR_LIB)
 	@echo "built $(SCALAR_LIB) (portable C, no AVX2 required)"
+
+# ---- binary drop-in archive --------------------------------------------------
+# The native archive exports asm_* names. Stripping that prefix yields an archive
+# whose symbols are the standard libc names (memcpy, malloc, printf, sin, ...),
+# for programs linked with -nostdlib against asmlib as their only C library.
+# Internal dispatch symbols (asm_avx2_* / asm_scalar_*) are renamed too, in
+# lockstep with their references, so runtime dispatch keeps working.
+LIBC_COMPAT      := $(BUILD)/libasmlib_libc.a
+LIBC_INPUT       := $(BUILD)/libasmlib_libc_inputs.a
+LIBC_RENAMES     := $(BUILD)/libasmlib_libc.renames
+
+# The scalar archive is used because a static -nostdlib program has no dynamic
+# loader to apply the native library's IFUNC relocations. Add the OS layer
+# (syscalls), the fd printf layer and buffered stdio on top. stdio and the
+# __errno_location shim are rebuilt without TLS for the same reason.
+$(BUILD)/compat/stdio.o: src/stdio.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -Isrc/libc -DASMLIB_NO_TLS -c -o $@ $<
+
+$(BUILD)/compat/errno_compat.o: src/compat_errno.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -Isrc/libc -DASMLIB_NO_TLS -c -o $@ $<
+
+$(LIBC_INPUT): $(SCALAR_LIB) $(BUILD)/sys.o $(BUILD)/dprintf.o \
+               $(BUILD)/compat/stdio.o $(BUILD)/compat/errno_compat.o
+	rm -f $@
+	cp $(SCALAR_LIB) $@
+	$(AR) rcs $@ $(BUILD)/sys.o $(BUILD)/dprintf.o \
+		$(BUILD)/compat/stdio.o $(BUILD)/compat/errno_compat.o
+
+$(LIBC_RENAMES): $(LIBC_INPUT) | $(BUILD)
+	$(NM) -g $(LIBC_INPUT) | \
+		awk '{ for (i = 1; i <= NF; i++) \
+			if ($$i ~ /^asm_[A-Za-z0-9_]+$$/) \
+				print $$i, substr($$i, 5) }' | \
+		sort -u > $@
+
+$(LIBC_COMPAT): $(LIBC_INPUT) $(LIBC_RENAMES)
+	$(OBJCOPY) --redefine-syms=$(LIBC_RENAMES) $(LIBC_INPUT) $@
+
+libc-compat: $(LIBC_COMPAT)
+	@echo "built $(LIBC_COMPAT) (standard libc names, link with -nostdlib)"
+
+$(BUILD)/test_libc_compat: tests/test_libc_compat.c tests/start_x86_64.S $(LIBC_COMPAT) $(HEADER) | $(BUILD)
+	$(CC) -O2 -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -static \
+		-no-pie -Iinclude -o $@ tests/test_libc_compat.c tests/start_x86_64.S \
+		$(LIBC_COMPAT)
+
+test-libc-compat: $(BUILD)/test_libc_compat
+	./$(BUILD)/test_libc_compat
+	@echo "libc-compat: standard-name freestanding program ran with exit 0"
 
 $(BUILD)/test_scalar: tests/test_portable.c $(SCALAR_LIB) $(HEADER)
 	$(CC) $(LIBC_CFLAGS) -Iinclude -o $@ tests/test_portable.c $(SCALAR_LIB)
@@ -197,6 +283,9 @@ $(TEST_LINALG_BIN): tests/test_linalg.c $(STATIC) $(HEADER)
 
 $(TEST_SORT_BIN): tests/test_sort.c $(STATIC) $(HEADER)
 	$(CC) $(CFLAGS) -o $@ tests/test_sort.c $(STATIC) $(LDFLAGS)
+
+$(TEST_LIBC_BIN): tests/test_libc.c $(STATIC) $(HEADER)
+	$(CC) $(CFLAGS) -o $@ tests/test_libc.c $(STATIC) $(LDFLAGS)
 
 $(TEST_THREADS_BIN): tests/test_alloc_threads.c $(STATIC) $(HEADER)
 	$(CC) $(CFLAGS) -pthread -o $@ tests/test_alloc_threads.c $(STATIC) $(LDFLAGS)
@@ -233,7 +322,7 @@ $(BUILD)/test_alloc_mt: tests/test_alloc_mt.c $(STATIC) $(HEADER)
 $(BUILD)/test_portable_alloc_mt: tests/test_portable_alloc_mt.c src/libc/alloc.c src/libc/portable.h | $(BUILD)
 	$(CC) $(LIBC_CFLAGS) -pthread -o $@ tests/test_portable_alloc_mt.c src/libc/alloc.c
 
-test: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN) $(TEST_FORMAT_BIN) $(TEST_SCAN_BIN) $(TEST_LINALG_BIN) $(TEST_SORT_BIN) $(TEST_THREADS_BIN) $(TEST_ALLOC_DBG_BIN) $(TEST_MT_BIN) $(BUILD)/test_freestanding
+test: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN) $(TEST_FORMAT_BIN) $(TEST_SCAN_BIN) $(TEST_LINALG_BIN) $(TEST_SORT_BIN) $(TEST_LIBC_BIN) $(TEST_THREADS_BIN) $(TEST_ALLOC_DBG_BIN) $(TEST_MT_BIN) $(BUILD)/test_freestanding
 	./$(TEST_BIN)
 	./$(TEST_ARENA_BIN)
 	./$(TEST_ALLOC_BIN)
@@ -241,6 +330,7 @@ test: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN) $(TEST_FORMAT_BIN) $(TEST_
 	./$(TEST_SCAN_BIN)
 	./$(TEST_LINALG_BIN)
 	./$(TEST_SORT_BIN)
+	./$(TEST_LIBC_BIN)
 	./$(TEST_THREADS_BIN)
 	./$(TEST_ALLOC_DBG_BIN)
 	./$(BUILD)/test_freestanding
@@ -263,7 +353,7 @@ test-valgrind: $(TEST_BIN) $(TEST_ARENA_BIN) $(TEST_ALLOC_BIN)
 		--errors-for-leak-kinds=definite --undef-value-errors=no ./$(TEST_ALLOC_BIN)
 
 # Run the suites under AddressSanitizer + UndefinedBehaviorSanitizer.
-test-asan: tests/test_asmlib.c tests/test_arena.c tests/test_alloc.c tests/test_format.c tests/test_scan.c tests/test_linalg.c $(STATIC) $(BUILD)/scan_ref.o $(HEADER)
+test-asan: tests/test_asmlib.c tests/test_arena.c tests/test_alloc.c tests/test_format.c tests/test_scan.c tests/test_linalg.c tests/test_libc.c $(STATIC) $(BUILD)/scan_ref.o $(HEADER)
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $(BUILD)/test_asan tests/test_asmlib.c $(STATIC)
 	ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/test_asan
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $(BUILD)/test_arena_asan tests/test_arena.c $(STATIC)
@@ -276,6 +366,8 @@ test-asan: tests/test_asmlib.c tests/test_arena.c tests/test_alloc.c tests/test_
 	ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/test_scan_asan
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $(BUILD)/test_linalg_asan tests/test_linalg.c $(STATIC) -lm
 	ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/test_linalg_asan
+	$(CC) $(CFLAGS) $(SANFLAGS) -o $(BUILD)/test_libc_asan tests/test_libc.c $(STATIC)
+	ASAN_OPTIONS=detect_leaks=1 ./$(BUILD)/test_libc_asan
 
 # ---- benchmark --------------------------------------------------------------
 $(BENCH_BIN): bench/bench.c $(STATIC) $(HEADER)
@@ -475,6 +567,34 @@ $(BUILD)/aarch64/dprintf.o: src/dprintf.c | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
 
+$(BUILD)/aarch64/string_extra.o: src/libc/string_extra.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/stdlib.o: src/libc/stdlib.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/strtod.o: src/libc/strtod.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/env.o: src/libc/env.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/errno.o: src/libc/errno.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/process.o: src/libc/process.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
+$(BUILD)/aarch64/stdio.o: src/stdio.c src/libc/portable.h | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(A64_CC) $(LIBC_CFLAGS) -c -o $@ $<
+
 $(A64_STATIC): $(A64_OBJ) $(A64_C_OBJ)
 	$(A64_AR) rcs $@ $^
 
@@ -512,6 +632,9 @@ $(BUILD)/aarch64_test_linalg: tests/test_linalg.c $(A64_STATIC) $(A64_MATH_OBJ) 
 $(BUILD)/aarch64_test_sort: tests/test_sort.c $(A64_STATIC) $(HEADER) | $(BUILD)
 	$(A64_CC) $(A64_CFLAGS) -o $@ tests/test_sort.c $(A64_STATIC)
 
+$(BUILD)/aarch64_test_libc: tests/test_libc.c $(A64_STATIC) $(HEADER) | $(BUILD)
+	$(A64_CC) $(A64_CFLAGS) -o $@ tests/test_libc.c $(A64_STATIC)
+
 $(BUILD)/aarch64_test_threads: tests/test_alloc_threads.c $(A64_STATIC) $(HEADER) | $(BUILD)
 	$(A64_CC) $(A64_CFLAGS) -pthread -o $@ tests/test_alloc_threads.c $(A64_STATIC)
 
@@ -522,7 +645,7 @@ $(BUILD)/aarch64_test_freestanding: tests/test_freestanding.c $(A64_STATIC) $(A6
 aarch64: $(A64_STATIC)
 	@echo "built $(A64_STATIC)"
 
-test-aarch64: aarch64 $(BUILD)/aarch64_test_asmlib $(BUILD)/aarch64_test_arena $(BUILD)/aarch64_test_alloc $(BUILD)/aarch64_test_format $(BUILD)/aarch64_test_scan $(BUILD)/aarch64_test_linalg $(BUILD)/aarch64_test_sort $(BUILD)/aarch64_test_threads $(BUILD)/aarch64_test_freestanding
+test-aarch64: aarch64 $(BUILD)/aarch64_test_asmlib $(BUILD)/aarch64_test_arena $(BUILD)/aarch64_test_alloc $(BUILD)/aarch64_test_format $(BUILD)/aarch64_test_scan $(BUILD)/aarch64_test_linalg $(BUILD)/aarch64_test_sort $(BUILD)/aarch64_test_libc $(BUILD)/aarch64_test_threads $(BUILD)/aarch64_test_freestanding
 	$(A64_QEMU) $(BUILD)/aarch64_test_asmlib
 	$(A64_QEMU) $(BUILD)/aarch64_test_arena
 	$(A64_QEMU) $(BUILD)/aarch64_test_alloc
@@ -530,6 +653,7 @@ test-aarch64: aarch64 $(BUILD)/aarch64_test_asmlib $(BUILD)/aarch64_test_arena $
 	$(A64_QEMU) $(BUILD)/aarch64_test_scan
 	$(A64_QEMU) $(BUILD)/aarch64_test_linalg
 	$(A64_QEMU) $(BUILD)/aarch64_test_sort
+	$(A64_QEMU) $(BUILD)/aarch64_test_libc
 	$(A64_QEMU) $(BUILD)/aarch64_test_threads
 	$(A64_QEMU) $(BUILD)/aarch64_test_freestanding
 

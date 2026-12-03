@@ -20,6 +20,17 @@
 #include <stddef.h>
 #include <stdarg.h>
 
+/* Thread-local storage for errno. Wasm builds without the atomics/TLS feature
+ * fall back to a plain global. */
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__) && \
+    !defined(ASMLIB_NO_TLS)
+#define ASMLIB_TLS __thread
+#else
+/* The scalar/freestanding archives are built with ASMLIB_NO_TLS: a raw
+ * -nostdlib program has no thread pointer, so a TLS errno would fault. */
+#define ASMLIB_TLS
+#endif
+
 #ifdef ASMLIB_LIBC_STD_NAMES
 #define ASM_LIBC(name) name
 #elif defined(ASMLIB_LIBC_SCALAR_PREFIX)
@@ -34,6 +45,14 @@
 #else
 #define ASM_LIBC(name) asm_##name
 #endif
+
+/* ---- standard types ---------------------------------------------------- */
+typedef struct asm_div_t  { int quot; int rem; } ASM_LIBC(div_t);
+typedef struct asm_ldiv_t { long quot; long rem; } ASM_LIBC(ldiv_t);
+typedef struct asm_lldiv_t { long long quot; long long rem; } ASM_LIBC(lldiv_t);
+
+/* Opaque buffered stream (defined in src/stdio.c). */
+typedef struct asm_FILE ASM_LIBC(FILE);
 
 /* ---- memory ------------------------------------------------------------ */
 void *ASM_LIBC(memcpy)(void *dst, const void *src, size_t n);
@@ -66,6 +85,61 @@ void  *ASM_LIBC(memmem)(const void *hay, size_t hlen, const void *needle, size_t
 size_t ASM_LIBC(strspn)(const char *s, const char *accept);
 size_t ASM_LIBC(strcspn)(const char *s, const char *accept);
 char  *ASM_LIBC(strpbrk)(const char *s, const char *accept);
+
+/* ---- extra string interface -------------------------------------------- */
+char  *ASM_LIBC(strcpy)(char *dst, const char *src);
+char  *ASM_LIBC(strcat)(char *dst, const char *src);
+char  *ASM_LIBC(strdup)(const char *s);
+char  *ASM_LIBC(strndup)(const char *s, size_t n);
+char  *ASM_LIBC(strtok)(char *s, const char *delim);
+char  *ASM_LIBC(strtok_r)(char *s, const char *delim, char **saveptr);
+char  *ASM_LIBC(strsep)(char **stringp, const char *delim);
+char  *ASM_LIBC(strerror)(int errnum);
+int    ASM_LIBC(strerror_r)(int errnum, char *buf, size_t buflen);
+char  *ASM_LIBC(strsignal)(int sig);
+int    ASM_LIBC(strcoll)(const char *a, const char *b);
+size_t ASM_LIBC(strxfrm)(char *dst, const char *src, size_t n);
+
+/* ---- stdlib without an OS ---------------------------------------------- */
+int                 ASM_LIBC(atoi)(const char *s);
+long                ASM_LIBC(atol)(const char *s);
+long long           ASM_LIBC(atoll)(const char *s);
+long                ASM_LIBC(strtol)(const char *s, char **end, int base);
+unsigned long       ASM_LIBC(strtoul)(const char *s, char **end, int base);
+long long           ASM_LIBC(strtoll)(const char *s, char **end, int base);
+unsigned long long  ASM_LIBC(strtoull)(const char *s, char **end, int base);
+int                 ASM_LIBC(abs)(int v);
+long                ASM_LIBC(labs)(long v);
+long long           ASM_LIBC(llabs)(long long v);
+ASM_LIBC(div_t)     ASM_LIBC(div)(int num, int den);
+ASM_LIBC(ldiv_t)    ASM_LIBC(ldiv)(long num, long den);
+ASM_LIBC(lldiv_t)   ASM_LIBC(lldiv)(long long num, long long den);
+int                 ASM_LIBC(rand)(void);
+void                ASM_LIBC(srand)(unsigned seed);
+int                 ASM_LIBC(rand_r)(unsigned *seedp);
+long                ASM_LIBC(random)(void);
+void                ASM_LIBC(srandom)(unsigned seed);
+double              ASM_LIBC(strtod)(const char *s, char **end);
+float               ASM_LIBC(strtof)(const char *s, char **end);
+long double         ASM_LIBC(strtold)(const char *s, char **end);
+double              ASM_LIBC(atof)(const char *s);
+
+/* ---- errno and the environment ----------------------------------------- */
+extern ASMLIB_TLS int ASM_LIBC(errno);
+int  *ASM_LIBC(errno_location)(void);
+char *ASM_LIBC(getenv)(const char *name);
+int   ASM_LIBC(setenv)(const char *name, const char *value, int overwrite);
+int   ASM_LIBC(unsetenv)(const char *name);
+int   ASM_LIBC(putenv)(char *string);
+int   ASM_LIBC(clearenv)(void);
+
+/* ---- process exit ------------------------------------------------------- */
+int  ASM_LIBC(atexit)(void (*fn)(void));
+int  ASM_LIBC(at_quick_exit)(void (*fn)(void));
+void ASM_LIBC(exit)(int status) __attribute__((noreturn));
+void ASM_LIBC(_Exit)(int status) __attribute__((noreturn));
+void ASM_LIBC(quick_exit)(int status) __attribute__((noreturn));
+void ASM_LIBC(abort)(void) __attribute__((noreturn));
 
 /* ---- allocator --------------------------------------------------------- */
 void  *ASM_LIBC(malloc)(size_t size);
@@ -102,6 +176,58 @@ void *ASM_LIBC(bsearch)(const void *key, const void *base, size_t nmemb, size_t 
                         int (*compar)(const void *, const void *));
 void *ASM_LIBC(bsearch_r)(const void *key, const void *base, size_t nmemb, size_t size,
                           int (*compar)(const void *, const void *, void *), void *arg);
+
+/* ---- buffered stdio (native backends only) ----------------------------- */
+#if defined(__linux__)
+extern ASM_LIBC(FILE) *ASM_LIBC(stdin);
+extern ASM_LIBC(FILE) *ASM_LIBC(stdout);
+extern ASM_LIBC(FILE) *ASM_LIBC(stderr);
+
+ASM_LIBC(FILE) *ASM_LIBC(fopen)(const char *path, const char *mode);
+ASM_LIBC(FILE) *ASM_LIBC(fdopen)(int fd, const char *mode);
+int    ASM_LIBC(fclose)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(remove)(const char *path);
+int    ASM_LIBC(rename)(const char *oldpath, const char *newpath);
+size_t ASM_LIBC(fread)(void *ptr, size_t size, size_t nmemb, ASM_LIBC(FILE) *f);
+size_t ASM_LIBC(fwrite)(const void *ptr, size_t size, size_t nmemb,
+                        ASM_LIBC(FILE) *f);
+int    ASM_LIBC(fgetc)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(getc)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(getchar)(void);
+int    ASM_LIBC(fputc)(int c, ASM_LIBC(FILE) *f);
+int    ASM_LIBC(putc)(int c, ASM_LIBC(FILE) *f);
+int    ASM_LIBC(putchar)(int c);
+int    ASM_LIBC(ungetc)(int c, ASM_LIBC(FILE) *f);
+char  *ASM_LIBC(fgets)(char *s, int n, ASM_LIBC(FILE) *f);
+int    ASM_LIBC(fputs)(const char *s, ASM_LIBC(FILE) *f);
+int    ASM_LIBC(puts)(const char *s);
+int    ASM_LIBC(fflush)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(fseek)(ASM_LIBC(FILE) *f, long offset, int whence);
+long   ASM_LIBC(ftell)(ASM_LIBC(FILE) *f);
+void   ASM_LIBC(rewind)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(feof)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(ferror)(ASM_LIBC(FILE) *f);
+void   ASM_LIBC(clearerr)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(fileno)(ASM_LIBC(FILE) *f);
+int    ASM_LIBC(setvbuf)(ASM_LIBC(FILE) *f, char *buf, int mode, size_t size);
+void   ASM_LIBC(setbuf)(ASM_LIBC(FILE) *f, char *buf);
+int    ASM_LIBC(fprintf)(ASM_LIBC(FILE) *f, const char *fmt, ...);
+int    ASM_LIBC(vfprintf)(ASM_LIBC(FILE) *f, const char *fmt, va_list ap);
+void   ASM_LIBC(perror)(const char *s);
+
+/* Raw descriptor wrappers used by stdio and available to callers. */
+long ASM_LIBC(sys_read)(int fd, void *buf, size_t count);
+long ASM_LIBC(sys_write)(int fd, const void *buf, size_t count);
+int  ASM_LIBC(sys_close)(int fd);
+long ASM_LIBC(sys_lseek)(int fd, long offset, int whence);
+int  ASM_LIBC(sys_openat)(int dirfd, const char *path, int flags, int mode);
+int  ASM_LIBC(sys_unlinkat)(int dirfd, const char *path, int flags);
+int  ASM_LIBC(sys_renameat)(int olddirfd, const char *oldpath,
+                            int newdirfd, const char *newpath);
+int  ASM_LIBC(sys_getpid)(void);
+int  ASM_LIBC(sys_kill)(int pid, int sig);
+void ASM_LIBC(sys_exit_group)(int status) __attribute__((noreturn));
+#endif
 
 /* No-op on the portable backend (no per-thread cache). */
 size_t ASM_LIBC(alloc_flush_tcache)(void);

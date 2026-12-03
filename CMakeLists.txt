@@ -100,6 +100,9 @@ file(GLOB ASMLIB_LIBC_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src
 add_library(asmlib_scalar_objs OBJECT ${ASMLIB_LIBC_SOURCES})
 target_include_directories(asmlib_scalar_objs PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/libc")
 target_compile_options(asmlib_scalar_objs PRIVATE ${ASMLIB_LIBC_CFLAGS})
+# The scalar archive is used by freestanding programs, which have no thread
+# pointer; keep its errno global rather than TLS.
+target_compile_definitions(asmlib_scalar_objs PRIVATE ASMLIB_NO_TLS)
 set_target_properties(asmlib_scalar_objs PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Shared portable C engine linked into the native libraries: the full printf
@@ -109,6 +112,13 @@ set_target_properties(asmlib_scalar_objs PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(asmlib_engine OBJECT
     src/libc/printf.c
     src/libc/sort.c
+    src/libc/string_extra.c
+    src/libc/stdlib.c
+    src/libc/strtod.c
+    src/libc/env.c
+    src/libc/errno.c
+    src/libc/process.c
+    src/stdio.c
     src/dprintf.c)
 target_include_directories(asmlib_engine PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src/libc")

@@ -44,6 +44,44 @@
 extern "C" {
 #endif
 
+#if !defined(ASMLIB_TLS)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__wasm__) && \
+    !defined(ASMLIB_NO_TLS)
+#define ASMLIB_TLS __thread
+#else
+#define ASMLIB_TLS
+#endif
+#endif
+
+/** @brief The asmlib error number (thread-local on native targets). */
+extern ASMLIB_TLS int asm_errno;
+
+/** @brief Address of asm_errno (glibc-compatible accessor shape). */
+int* asm_errno_location(void);
+
+/** @brief Opaque buffered stdio stream (defined by src/stdio.c). */
+typedef struct asm_FILE asm_FILE;
+
+/** @brief Result type of asm_div(). */
+typedef struct asm_div_t { int quot; int rem; } asm_div_t;
+/** @brief Result type of asm_ldiv(). */
+typedef struct asm_ldiv_t { long quot; long rem; } asm_ldiv_t;
+/** @brief Result type of asm_lldiv(). */
+typedef struct asm_lldiv_t { long long quot; long long rem; } asm_lldiv_t;
+
+/** @name stdio constants (matching the C/POSIX values) */
+/** @{ */
+#define ASMLIB_EOF        (-1)
+#define ASMLIB_BUFSIZ     8192
+#define ASMLIB_SEEK_SET   0
+#define ASMLIB_SEEK_CUR   1
+#define ASMLIB_SEEK_END   2
+#define ASMLIB_IOFBF      0
+#define ASMLIB_IOLBF      1
+#define ASMLIB_IONBF      2
+#define ASMLIB_RAND_MAX   0x7fffffff
+/** @} */
+
 /** @defgroup asm_runtime Runtime: version and CPU features
  *  @{ */
 
@@ -255,6 +293,49 @@ char* asm_strpbrk(const char* s, const char* accept);
 
 /** @} */
 
+/** @defgroup asm_string_extra Remaining string interface (src/libc)
+ *  The unbounded copy/append pair, allocating duplicates, tokenisers,
+ *  collation and error/signal messages. Available on every backend.
+ *  @{ */
+
+/** @brief Copy `src` including its NUL. The caller guarantees room. */
+char* asm_strcpy(char* dst, const char* src);
+
+/** @brief Append `src` including its NUL. The caller guarantees room. */
+char* asm_strcat(char* dst, const char* src);
+
+/** @brief A malloc'd copy of `s`, or `NULL`. Release with asm_free(). */
+char* asm_strdup(const char* s);
+
+/** @brief A copy of at most `n` bytes of `s`, always NUL-terminated. */
+char* asm_strndup(const char* s, size_t n);
+
+/** @brief Split `s` on any byte in `delim` (non-reentrant). */
+char* asm_strtok(char* s, const char* delim);
+
+/** @brief Reentrant strtok; `*saveptr` carries the cursor between calls. */
+char* asm_strtok_r(char* s, const char* delim, char** saveptr);
+
+/** @brief BSD strsep: returns the next field, empty ones included. */
+char* asm_strsep(char** stringp, const char* delim);
+
+/** @brief Text for `errnum` (Linux errno values; static storage). */
+char* asm_strerror(int errnum);
+
+/** @brief POSIX strerror_r: 0 on success, EINVAL/ERANGE on failure. */
+int asm_strerror_r(int errnum, char* buf, size_t buflen);
+
+/** @brief Text for signal number `sig` (static storage). */
+char* asm_strsignal(int sig);
+
+/** @brief Locale collation order; the C locale is byte order. */
+int asm_strcoll(const char* a, const char* b);
+
+/** @brief Locale transform; the C locale is the identity. */
+size_t asm_strxfrm(char* dst, const char* src, size_t n);
+
+/** @} */
+
 /** @defgroup asm_ctype Character classification and conversion (ctype.asm)
  *  Predicates return 1 for true and 0 for false.
  *  @{ */
@@ -273,6 +354,89 @@ int asm_iscntrl(int c);   /**< 0x00..0x1F or 0x7F        */
 int asm_isgraph(int c);   /**< 0x21..0x7E                */
 int asm_ispunct(int c);   /**< printable, non-alphanumeric */
 int asm_isblank(int c);   /**< space or horizontal tab   */
+
+/** @} */
+
+/** @defgroup asm_stdlib Standard conversions and utilities (src/libc)
+ *  The OS-independent half of `<stdlib.h>`: integer scanning with C99 base
+ *  detection and ERANGE saturation, absolute values, division results and the
+ *  rand/random family. No locale, no libc.
+ *  @{ */
+
+/** @brief Decimal prefix -> int (like `(int)strtol(s, NULL, 10)`). */
+int asm_atoi(const char* s);
+/** @brief Decimal prefix -> long. */
+long asm_atol(const char* s);
+/** @brief Decimal prefix -> long long. */
+long long asm_atoll(const char* s);
+
+/** @brief Signed integer scan; `base` 0 auto-detects 0x/0 prefixes. */
+long asm_strtol(const char* s, char** end, int base);
+/** @brief Unsigned integer scan. */
+unsigned long asm_strtoul(const char* s, char** end, int base);
+/** @brief 64-bit signed integer scan. */
+long long asm_strtoll(const char* s, char** end, int base);
+/** @brief 64-bit unsigned integer scan. */
+unsigned long long asm_strtoull(const char* s, char** end, int base);
+
+/** @brief Absolute value of an int. */
+int asm_abs(int v);
+/** @brief Absolute value of a long. */
+long asm_labs(long v);
+/** @brief Absolute value of a long long. */
+long long asm_llabs(long long v);
+
+/** @brief Quotient and remainder of two ints. */
+asm_div_t asm_div(int num, int den);
+/** @brief Quotient and remainder of two longs. */
+asm_ldiv_t asm_ldiv(long num, long den);
+/** @brief Quotient and remainder of two long longs. */
+asm_lldiv_t asm_lldiv(long long num, long long den);
+
+/** @brief Pseudorandom int in [0, ASMLIB_RAND_MAX]. */
+int asm_rand(void);
+/** @brief Seed asm_rand(). */
+void asm_srand(unsigned seed);
+/** @brief Reentrant rand using caller-owned state. */
+int asm_rand_r(unsigned* seedp);
+/** @brief Alias of asm_rand() for the POSIX spelling. */
+long asm_random(void);
+/** @brief Alias of asm_srand(). */
+void asm_srandom(unsigned seed);
+
+/** @brief Correctly-rounded decimal or hex floating-point scan.
+ *         `base`-independent, with C99 `0x1.8p3`, inf/nan and endptr. */
+double asm_strtod(const char* s, char** end);
+/** @brief float form of asm_strtod() (rounded through double). */
+float asm_strtof(const char* s, char** end);
+/** @brief long double form of asm_strtod() (narrowed through double). */
+long double asm_strtold(const char* s, char** end);
+/** @brief asm_strtod() ignoring endptr. */
+double asm_atof(const char* s);
+
+/** @brief Value of an environment variable, or `NULL`. */
+char* asm_getenv(const char* name);
+/** @brief Set `name`; when `overwrite` is 0 an existing value wins. */
+int asm_setenv(const char* name, const char* value, int overwrite);
+/** @brief Remove `name` from the environment. */
+int asm_unsetenv(const char* name);
+/** @brief Set `name=value` from a caller-owned string (no copy). */
+int asm_putenv(char* string);
+/** @brief Empty the environment. */
+int asm_clearenv(void);
+
+/** @brief Register a function to run by asm_exit(); at most 64. */
+int asm_atexit(void (*fn)(void));
+/** @brief Register a function to run by asm_quick_exit(). */
+int asm_at_quick_exit(void (*fn)(void));
+/** @brief Run atexit handlers in reverse order, then terminate. */
+void asm_exit(int status) __attribute__((noreturn));
+/** @brief Terminate immediately, without atexit handlers. */
+void asm__Exit(int status) __attribute__((noreturn));
+/** @brief Run quick-exit handlers, then terminate. */
+void asm_quick_exit(int status) __attribute__((noreturn));
+/** @brief Raise SIGABRT and terminate. */
+void asm_abort(void) __attribute__((noreturn));
 
 /** @} */
 
@@ -366,6 +530,98 @@ int asm_vprintf(const char* fmt, va_list ap);
 #endif
 
 /** @} */
+
+#if ASMLIB_OS_HEAP
+/** @defgroup asm_stdio Buffered stdio (src/stdio.c, Linux)
+ *  A buffered `<stdio.h>` implementation over raw read/write/openat/lseek/
+ *  close syscalls. Streams are `asm_FILE` objects; `asm_stdin`, `asm_stdout`
+ *  and `asm_stderr` are always available. The printf family uses the same
+ *  correctly-rounded engine as asm_snprintf().
+ *  @{ */
+
+extern asm_FILE* asm_stdin;   /**< standard input  (fd 0) */
+extern asm_FILE* asm_stdout;  /**< standard output (fd 1) */
+extern asm_FILE* asm_stderr;  /**< standard error  (fd 2) */
+
+/** @brief Open `path` with a C mode string ("r", "w+", "ab", ...). */
+asm_FILE* asm_fopen(const char* path, const char* mode);
+
+/** @brief Wrap an existing descriptor; the stream takes ownership. */
+asm_FILE* asm_fdopen(int fd, const char* mode);
+
+/** @brief Flush and close a stream. */
+int asm_fclose(asm_FILE* f);
+
+/** @brief Remove a file or empty directory. */
+int asm_remove(const char* path);
+
+/** @brief Rename or move a file. */
+int asm_rename(const char* oldpath, const char* newpath);
+
+/** @brief Read `nmemb` elements of `size` bytes; returns elements read. */
+size_t asm_fread(void* ptr, size_t size, size_t nmemb, asm_FILE* f);
+
+/** @brief Write `nmemb` elements of `size` bytes; returns elements written. */
+size_t asm_fwrite(const void* ptr, size_t size, size_t nmemb, asm_FILE* f);
+
+/** @brief Next byte, or ASMLIB_EOF. */
+int asm_fgetc(asm_FILE* f);
+/** @brief Alias of asm_fgetc(). */
+int asm_getc(asm_FILE* f);
+/** @brief Next byte from asm_stdin, or ASMLIB_EOF. */
+int asm_getchar(void);
+
+/** @brief Write one byte. */
+int asm_fputc(int c, asm_FILE* f);
+/** @brief Alias of asm_fputc(). */
+int asm_putc(int c, asm_FILE* f);
+/** @brief Write one byte to asm_stdout. */
+int asm_putchar(int c);
+
+/** @brief Push one byte back onto the stream. */
+int asm_ungetc(int c, asm_FILE* f);
+
+/** @brief Read a line of at most `n - 1` bytes; NULL at EOF. */
+char* asm_fgets(char* s, int n, asm_FILE* f);
+/** @brief Write a string without its NUL; 0 or ASMLIB_EOF. */
+int asm_fputs(const char* s, asm_FILE* f);
+/** @brief Write a string and a newline to asm_stdout. */
+int asm_puts(const char* s);
+
+/** @brief Flush one stream, or every output stream when `f` is NULL. */
+int asm_fflush(asm_FILE* f);
+
+/** @brief Seek to an offset (ASMLIB_SEEK_SET/CUR/END). */
+int asm_fseek(asm_FILE* f, long offset, int whence);
+/** @brief Current logical position, or -1. */
+long asm_ftell(asm_FILE* f);
+/** @brief Seek to the start and clear the error indicator. */
+void asm_rewind(asm_FILE* f);
+
+/** @brief Non-zero after an attempted read at EOF. */
+int asm_feof(asm_FILE* f);
+/** @brief Non-zero after an I/O error. */
+int asm_ferror(asm_FILE* f);
+/** @brief Clear the EOF and error indicators. */
+void asm_clearerr(asm_FILE* f);
+/** @brief The underlying descriptor, or -1. */
+int asm_fileno(asm_FILE* f);
+/** @brief Select full/line/no buffering. */
+int asm_setvbuf(asm_FILE* f, char* buf, int mode, size_t size);
+/** @brief setvbuf shorthand: a buffer selects full buffering, NULL none. */
+void asm_setbuf(asm_FILE* f, char* buf);
+
+/** @brief Formatted output to a stream (C99 printf conversions). */
+int asm_fprintf(asm_FILE* f, const char* fmt, ...);
+/** @brief `va_list` form of asm_fprintf(). */
+int asm_vfprintf(asm_FILE* f, const char* fmt, va_list ap);
+
+/** @brief Print a message (and the current errno text) to asm_stderr. */
+void asm_perror(const char* s);
+
+/** @} */
+
+#endif
 
 /** @defgroup asm_sscanf Minimal, safe sscanf (format.asm / scan.asm)
  *  `int asm_sscanf(const char* src, const char* fmt, ...)`
@@ -622,6 +878,57 @@ void* asm_bsearch_r(const void* key, const void* base, size_t nmemb, size_t size
 #define strspn      asm_strspn
 #define strcspn     asm_strcspn
 #define strpbrk     asm_strpbrk
+#define strcpy      asm_strcpy
+#define strcat      asm_strcat
+#define strdup      asm_strdup
+#define strndup     asm_strndup
+#define strtok      asm_strtok
+#define strtok_r    asm_strtok_r
+#define strsep      asm_strsep
+#define strerror    asm_strerror
+#define strerror_r  asm_strerror_r
+#define strsignal   asm_strsignal
+#define strcoll     asm_strcoll
+#define strxfrm     asm_strxfrm
+#define atoi        asm_atoi
+#define atol        asm_atol
+#define atoll       asm_atoll
+#define strtol      asm_strtol
+#define strtoul     asm_strtoul
+#define strtoll     asm_strtoll
+#define strtoull    asm_strtoull
+#define abs         asm_abs
+#define labs        asm_labs
+#define llabs       asm_llabs
+#define div         asm_div
+#define ldiv        asm_ldiv
+#define lldiv       asm_lldiv
+#define rand        asm_rand
+#define srand       asm_srand
+#define rand_r      asm_rand_r
+#define random      asm_random
+#define srandom     asm_srandom
+#define strtod      asm_strtod
+#define strtof      asm_strtof
+#define strtold     asm_strtold
+#define atof        asm_atof
+#define getenv      asm_getenv
+#define setenv      asm_setenv
+#define unsetenv    asm_unsetenv
+#define putenv      asm_putenv
+#define clearenv    asm_clearenv
+#define atexit      asm_atexit
+#define at_quick_exit asm_at_quick_exit
+#define exit        asm_exit
+#define _Exit       asm__Exit
+#define quick_exit  asm_quick_exit
+#define abort       asm_abort
+#ifndef errno
+#define errno       asm_errno
+#endif
+#ifndef RAND_MAX
+#define RAND_MAX    ASMLIB_RAND_MAX
+#endif
 #define toupper     asm_toupper
 #define tolower     asm_tolower
 #define isalpha     asm_isalpha
@@ -651,6 +958,56 @@ void* asm_bsearch_r(const void* key, const void* base, size_t nmemb, size_t size
 #define vprintf            asm_vprintf
 #define dprintf            asm_dprintf
 #define vdprintf           asm_vdprintf
+#define FILE               asm_FILE
+#define stdin              asm_stdin
+#define stdout             asm_stdout
+#define stderr             asm_stderr
+#define fopen              asm_fopen
+#define fdopen             asm_fdopen
+#define fclose             asm_fclose
+#define remove             asm_remove
+#define rename             asm_rename
+#define fread              asm_fread
+#define fwrite             asm_fwrite
+#define fgetc              asm_fgetc
+#define getc               asm_getc
+#define getchar            asm_getchar
+#define fputc              asm_fputc
+#define putc               asm_putc
+#define putchar            asm_putchar
+#define ungetc             asm_ungetc
+#define fgets              asm_fgets
+#define fputs              asm_fputs
+#define puts               asm_puts
+#define fflush             asm_fflush
+#define fseek              asm_fseek
+#define ftell              asm_ftell
+#define rewind             asm_rewind
+#define feof               asm_feof
+#define ferror             asm_ferror
+#define clearerr           asm_clearerr
+#define fileno             asm_fileno
+#define setvbuf            asm_setvbuf
+#define setbuf             asm_setbuf
+#define fprintf            asm_fprintf
+#define vfprintf           asm_vfprintf
+#define perror             asm_perror
+#ifndef EOF
+#define EOF                ASMLIB_EOF
+#endif
+#ifndef BUFSIZ
+#define BUFSIZ             ASMLIB_BUFSIZ
+#endif
+#ifndef SEEK_SET
+#define SEEK_SET           ASMLIB_SEEK_SET
+#define SEEK_CUR           ASMLIB_SEEK_CUR
+#define SEEK_END           ASMLIB_SEEK_END
+#endif
+#ifndef _IOFBF
+#define _IOFBF             ASMLIB_IOFBF
+#define _IOLBF             ASMLIB_IOLBF
+#define _IONBF             ASMLIB_IONBF
+#endif
 #endif
 #define qsort              asm_qsort
 #define qsort_r            asm_qsort_r
